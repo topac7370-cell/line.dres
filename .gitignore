@@ -1,0 +1,35 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# env & secrets
+.env
+.env.local
+.env.*.local
+
+# prisma generated client
+server/src/generated/
+
+# logs
+npm-debug.log*
+yarn-error.log*
+*.log
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# build output
+client/dist/
+server/uploads/*
+!server/uploads/.gitkeep
+
+# misc
+*.tsbuildinfo
+.cache/
+
+# intermediate image search results
+image-search/

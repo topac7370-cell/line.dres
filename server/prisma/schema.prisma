@@ -1,0 +1,282 @@
+// ─────────────────────────────────────────────────────────────
+//  دیتابیس فروشگاه اینترنتی رها استور (RAHA STORE)
+//  PostgreSQL + Prisma ORM
+// ─────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────── انواع (Enums) ───────────────────────
+
+/// نقش کاربر در فروشگاه
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+/// دسته‌بندی جنسیتی محصولات
+enum Gender {
+  WOMEN
+  MEN
+  UNISEX
+}
+
+/// وضعیت سفارش
+enum OrderStatus {
+  PENDING // در انتظار پرداخت
+  PAID // پرداخت شده
+  PROCESSING // در حال آماده‌سازی
+  SHIPPED // ارسال شده
+  DELIVERED // تحویل داده شده
+  CANCELLED // لغو شده
+  FAILED // پرداخت ناموفق
+}
+
+/// وضعیت تراکنش پرداخت
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+/// نوع کد تخفیف
+enum CouponType {
+  PERCENT // درصدی
+  AMOUNT // مبلغ ثابت (تومان)
+}
+
+// ─────────────────────── مدل‌ها ───────────────────────
+
+/// کاربر فروشگاه
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  mobile       String    @unique // شماره موبایل، یکتای حساب کاربری
+  email        String?   @unique
+  passwordHash String
+  role         Role      @default(CUSTOMER)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  addresses Address[]
+  orders    Order[]
+  reviews   Review[]
+  wishlist  Wishlist[]
+
+  @@index([role])
+}
+
+/// دسته‌بندی محصولات
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  gender      Gender   @default(UNISEX)
+  description String   @default("")
+  image       String   @default("")
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products Product[]
+
+  @@index([gender])
+}
+
+/// محصول فروشگاه
+model Product {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique
+  description   String   @default("")
+  brand         String   @default("")
+  price         Int // قیمت اصلی (تومان)
+  discountPrice Int? // قیمت با تخفیف (تومان) — اگر فعال باشد جایگزین price می‌شود
+  images        String[] @default([])
+  sizes         String[] @default([])
+  colors        String[] @default([])
+  stock         Int      @default(0) // موجودی انبار
+  isFeatured    Boolean  @default(false) // محصول ویژه صفحه اصلی
+  isActive      Boolean  @default(true) // نمایش در فروشگاه
+  soldCount     Int      @default(0) // تعداد فروش (برای پرفروش‌ترین‌ها)
+  avgRating     Float    @default(0)
+  reviewCount   Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  categoryId String
+  category   Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  reviews    Review[]
+  wishlist   Wishlist[]
+  orderItems OrderItem[]
+
+  @@index([categoryId])
+  @@index([isActive])
+  @@index([price])
+  @@index([createdAt])
+  @@index([soldCount])
+}
+
+/// آدرس ارسال کاربر
+model Address {
+  id         String   @id @default(cuid())
+  label      String   @default("") // برچسب: خانه، کار و ...
+  recipient  String // نام گیرنده
+  mobile     String // شماره تماس گیرنده
+  province   String
+  city       String
+  postalCode String
+  line       String // نشانی کامل
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// سفارش
+model Order {
+  id      String      @id @default(cuid())
+  orderCode String    @unique // کد پیگیری سفارش
+  status  OrderStatus @default(PENDING)
+
+  subtotal    Int // مجموع قیمت اقلام
+  discount    Int      @default(0) // مبلغ تخفیف کد تخفیف
+  shippingFee Int      @default(0) // هزینه ارسال
+  total       Int // مبلغ قابل پرداخت
+  couponCode  String   @default("")
+
+  // نشانی تحویل (اسنپ‌شات از آدرس هنگام ثبت سفارش)
+  recipientName String
+  mobile        String
+  province      String
+  city          String
+  postalCode    String
+  addressLine   String
+
+  note          String   @default("") // یادداشت سفارش
+  idempotencyKey String  @unique // جلوگیری از ثبت سفارش تکراری
+  isSample      Boolean  @default(false) // داده نمونه (تفکیک از سفارش‌های واقعی)
+
+  paidAt    DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId String
+  user   User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  items   OrderItem[]
+  payment Payment?
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+/// اقلام سفالش (اسنپ‌شات قیمت و نام محصول در زمان خرید)
+model OrderItem {
+  id      String @id @default(cuid())
+  name    String // نام محصول در زمان خرید
+  price   Int // قیمت نهایی واحد در زمان خرید (تومان)
+  size    String @default("")
+  color   String @default("")
+  quantity Int
+
+  orderId String
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+}
+
+/// کد تخفیف
+model Coupon {
+  id        String     @id @default(cuid())
+  code      String     @unique // کد تخفیف (با حروف بزرگ)
+  type      CouponType
+  value     Int // PERCENT: درصد ۰-۱۰۰ | AMOUNT: مبلغ تومان
+  minOrder  Int        @default(0) // حداقل مبلغ سفارش برای فعال شدن
+  maxUses   Int? // سقف استفاده (خالی = نامحدود)
+  usedCount Int        @default(0)
+  expiresAt DateTime? // تاریخ انقضا (خالی = بدون انقضا)
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+/// نظر و امتیاز کاربران
+model Review {
+  id        String   @id @default(cuid())
+  rating    Int // امتیاز ۱ تا ۵
+  comment   String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, userId]) // هر کاربر یک نظر برای هر محصول
+  @@index([productId])
+}
+
+/// علاقه‌مندی‌های کاربر
+model Wishlist {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  userId String
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+}
+
+/// تراکنش پرداخت
+model Payment {
+  id        String        @id @default(cuid())
+  amount    Int // مبلغ (تومان)
+  authority String?      @unique // شناسه تراکنش زرین‌پال
+  refId     String? // کد رهگیری درگاه
+  status    PaymentStatus @default(PENDING)
+  method    String        @default("zarinpal")
+  isSandbox Boolean       @default(true) // آیا تراکنش تستی است
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  orderId String @unique
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+/// پیام‌های فرم تماس با ما
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  mobile    String
+  email     String   @default("")
+  subject   String   @default("")
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([isRead])
+}
